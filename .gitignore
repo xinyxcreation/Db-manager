@@ -1,0 +1,7 @@
+logs/*
+backups/*
+exports/*
+data/*
+config.conf
+*.log
+*.sql.gz
