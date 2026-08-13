@@ -130,6 +130,49 @@ $STATUS
 "
 
 }
+############################################################
+# MENU DASHBOARD
+############################################################
+
+dashboard_menu() {
+
+    ssh_open_tunnel || return
+
+    while true
+    do
+
+        CHOICE=$(
+            whiptail \
+                --title "Dashboard" \
+                --menu "Choisissez une action" \
+                20 80 10 \
+                "1" "Santé du serveur" \
+                "2" "Espace disque" \
+                "3" "Mémoire" \
+                "4" "Sauvegardes" \
+                "5" "Dernières erreurs" \
+                "6" "Derniers logs" \
+                "0" "Retour" \
+                3>&1 1>&2 2>&3
+        )
+
+        [[ $? != 0 ]] && return
+
+        case "$CHOICE" in
+
+            1) dashboard_health ;;
+            2) dashboard_disk ;;
+            3) dashboard_memory ;;
+            4) dashboard_backups ;;
+            5) dashboard_errors ;;
+            6) dashboard_logs ;;
+            0) return ;;
+
+        esac
+
+    done
+
+}
 
 ############################################################
 # INITIALISATION

@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # ============================================================
-# MariaDB Manager
+# DB Manager
 # database.sh
 # Gestion des bases de données
 # ============================================================
@@ -12,12 +12,14 @@
 
 database_menu() {
 
+    ssh_open_tunnel || return
+
     while true
     do
 
         CHOICE=$(
         whiptail \
-        --title "Gestion des bases de données" \
+        --title "$APP_NAME - Bases de données" \
         --menu "Choisissez une action" \
         26 80 16 \
         "1" "Créer une application" \
@@ -81,13 +83,13 @@ database_menu() {
 }
 
 ############################################################
-# CREATION D'UNE APPLICATION
+# CREATION D'UNE APP
 ############################################################
 
 create_application() {
 
     APP_NAME=$(input_box \
-        "Nouvelle application" \
+        "Créer une application" \
         "Nom de l'application :" \
         "")
 
@@ -95,7 +97,7 @@ create_application() {
 
     APP_NAME=$(echo "$APP_NAME" \
         | tr '[:upper:]' '[:lower:]' \
-        | tr ' ' '_')
+        | sed 's/[^a-z0-9]/_/g')
 
     if ! validate_database_name "$APP_NAME"
     then
@@ -106,43 +108,103 @@ create_application() {
 
     fi
 
+    if database_exists "$APP_NAME"
+    then
+
+        error "Cette application existe déjà."
+
+        return
+
+    fi
+
     DB_NAME="$APP_NAME"
 
     DB_USER="${APP_NAME}_user"
 
     choose_password || return
+debug "USER=$USER"
+debug "SSH_LOCAL_PORT=$SSH_LOCAL_PORT"
+debug "DB_NAME=$DB_NAME"
+info "Étape 3"
 
-    [[ -z "$PASSWORD" ]] && return
-
-    if database_exists "$DB_NAME"
+    if ! create_database_internal "$DB_NAME"
     then
 
-        error "La base existe déjà."
+        error "
+
+Impossible de créer la base.
+
+"
 
         return
 
     fi
 
-    if user_exists "$DB_USER"
+    info "Étape 4"
+
+    RET=0
+
+    type create_db_user
+
+    create_db_user "$DB_USER" "$PASSWORD"
+
+    RET=$?
+
+    info "Retour create_db_user = $RET"
+
+    info "Retour create_db_user = $RET"
+
+    if [[ $RET -ne 0 ]]
     then
 
-        error "L'utilisateur existe déjà."
+        delete_database_internal "$DB_NAME"
+
+        error "
+
+    Impossible de créer l'utilisateur.
+
+    "
 
         return
 
     fi
 
-    create_database_internal "$DB_NAME"
+    info "Étape 5"
 
-    create_db_user \
-        "$DB_USER" \
-        "$PASSWORD"
+    ############################################################
+    # DROITS APPLICATION
+    ############################################################
 
-    grant_database_permissions \
+    if ! grant_database_permissions \
         "$DB_NAME" \
         "$DB_USER"
+    then
 
-    save_application_files
+        delete_db_user "$DB_USER"
+
+        delete_database_internal "$DB_NAME"
+
+        error "
+
+Impossible d'accorder les permissions.
+
+"
+
+        return
+
+    fi
+
+    ############################################################
+    # RECAPITULATIF
+    ############################################################
+
+    log_info "Application créée : $APP_NAME"
+
+    info "
+
+Application créée.
+
+"
 
     password_summary
 
@@ -166,7 +228,22 @@ create_database_internal() {
 
     "
 
-    log_info "Base créée : $database"
+}
+############################################################
+# SUPPRESSION INTERNE D'UNE BASE
+############################################################
+
+delete_database_internal() {
+
+    local database="$1"
+
+    db_execute "
+
+    DROP DATABASE IF EXISTS \`$database\`;
+
+    " || return 1
+
+    return 0
 
 }
 
@@ -185,7 +262,7 @@ create_database() {
 
     DB_NAME=$(echo "$DB_NAME" \
         | tr '[:upper:]' '[:lower:]' \
-        | tr ' ' '_')
+        | sed 's/[^a-z0-9]/_/g')
 
     if ! validate_database_name "$DB_NAME"
     then
@@ -206,9 +283,21 @@ create_database() {
     fi
 
 
-    create_database_internal "$DB_NAME"
+    if ! create_database_internal "$DB_NAME"
+    then
 
-info "Base créée."
+        error "
+
+    Impossible de créer la base.
+
+    "
+
+        return
+
+    fi
+
+    info " Base créée. "
+    log_info "Base créée : $DB_NAME"
 
 }
 
@@ -256,7 +345,7 @@ list_databases() {
     fi
 
     whiptail \
-        --title "Bases disponibles" \
+        --title "$APP_NAME - Bases disponibles" \
         --msgbox "$result" \
         25 70
 
@@ -305,7 +394,7 @@ select_database() {
     fi
 
     whiptail \
-        --title "Bases de données" \
+        --title "$APP_NAME - Bases de données" \
         --menu "Choisissez une base" \
         26 80 16 \
         "${options[@]}" \
@@ -327,9 +416,35 @@ delete_database() {
 
     [[ $? != 0 ]] && return
 
-    db_execute "
-        DROP DATABASE \`$DB_NAME\`;
+    if ! db_execute "
+
+    DROP DATABASE \`$DB_NAME\`;
+
     "
+    then
+
+        error "
+
+    Impossible de supprimer la base.
+
+    "
+
+        return
+
+    fi
+
+    if database_exists "$DB_NAME"
+    then
+
+        error "
+
+    La base existe toujours.
+
+    "
+
+        return
+
+    fi
 
     log_warning "Base supprimée : $DB_NAME"
 
@@ -356,7 +471,7 @@ rename_database() {
 
     NEW_NAME=$(echo "$NEW_NAME" \
         | tr '[:upper:]' '[:lower:]' \
-        | tr ' ' '_')
+        | sed 's/[^a-z0-9]/_/g')
 
     if ! validate_database_name "$NEW_NAME"
     then
@@ -399,9 +514,26 @@ optimize_database() {
 
         [[ -z "$table" ]] && continue
 
-        db_execute "
-            OPTIMIZE TABLE \`$DB_NAME\`.\`$table\`;
+        if ! db_execute "
+
+            OPTIMIZE TABLE
+
+            \`$DB_NAME\`.\`$table\`;
+
         "
+        then
+
+            error "
+
+        Impossible d'optimiser la table :
+
+        $table
+
+        "
+            log_error "Erreur sur la table $table"
+            return
+
+        fi
 
     done <<< "$TABLES"
 
@@ -439,11 +571,16 @@ check_database() {
             -e "CHECK TABLE \`$table\`;")
 
         RESULT+="$STATUS\n"
+        if echo "$STATUS" | grep -Eqi "error|warning|corrupt|crashed"
+        then
 
+            log_warning "Problème détecté sur la table $table"
+
+        fi
     done <<< "$TABLES"
 
     whiptail \
-        --title "Vérification" \
+        --title "$APP_NAME - Vérification" \
         --msgbox "$RESULT" \
         25 90
 
@@ -494,7 +631,7 @@ database_statistics() {
     ")
 
     whiptail \
-        --title "Statistiques MariaDB" \
+        --title "$APP_NAME - Statistiques" \
         --msgbox "
 
 Nombre de bases :
@@ -536,13 +673,26 @@ repair_database() {
 
         [[ -z "$TABLE" ]] && continue
 
-        db_execute "
+        if ! db_execute "
 
             REPAIR TABLE
 
             \`$DB_NAME\`.\`$TABLE\`;
 
         "
+        then
+
+            error "
+
+        Impossible de réparer la table :
+
+        $TABLE
+
+        "
+            log_error "Erreur sur la table $TABLE"
+            return
+
+        fi
 
     done <<< "$TABLES"
 
@@ -571,8 +721,15 @@ duplicate_database() {
 
     DESTINATION=$(echo "$DESTINATION" \
         | tr '[:upper:]' '[:lower:]' \
-        | tr ' ' '_')
+        | sed 's/[^a-z0-9]/_/g')
+    if ! validate_database_name "$DESTINATION"
+    then
 
+        error "Nom invalide."
+
+        return
+
+    fi
     if database_exists "$DESTINATION"
     then
 
@@ -582,7 +739,18 @@ duplicate_database() {
 
     fi
 
-    create_database_internal "$DESTINATION"
+    if ! create_database_internal "$DESTINATION"
+    then
+
+        error "
+
+    Impossible de créer la base de destination.
+
+    "
+
+        return
+
+    fi
 
     TABLES=$(db_query \
         "$SOURCE" \
@@ -594,7 +762,7 @@ duplicate_database() {
 
         [[ -z "$TABLE" ]] && continue
 
-        db_execute "
+        if ! db_execute "
 
         CREATE TABLE
 
@@ -605,8 +773,22 @@ duplicate_database() {
         \`$SOURCE\`.\`$TABLE\`;
 
         "
+        then
 
-        db_execute "
+            error "
+
+        Impossible de copier la table :
+
+        $TABLE
+
+        "
+            delete_database_internal "$DESTINATION"
+            log_error "Duplication annulée : suppression de $DESTINATION"
+            return
+
+        fi
+
+        if ! db_execute "
 
         INSERT INTO
 
@@ -619,6 +801,20 @@ duplicate_database() {
         \`$SOURCE\`.\`$TABLE\`;
 
         "
+        then
+
+            error "
+
+        Impossible de copier les données de :
+
+        $TABLE
+
+        "
+            delete_database_internal "$DESTINATION"
+            log_error "Duplication annulée : suppression de $DESTINATION"
+            return
+
+        fi
 
     done <<< "$TABLES"
 
@@ -653,32 +849,66 @@ Les tables seront conservées.
         -N -B \
         -e "SHOW TABLES;")
 
-    db_execute "
+    if ! db_execute "
 
-        SET FOREIGN_KEY_CHECKS=0;
+    SET FOREIGN_KEY_CHECKS=0;
 
     "
+    then
+
+        error "
+
+    Impossible de désactiver les contraintes de clés étrangères.
+
+    "
+
+        return
+
+    fi
 
     while IFS= read -r TABLE
     do
 
         [[ -z "$TABLE" ]] && continue
 
-        db_execute "
+        if ! db_execute "
 
         TRUNCATE TABLE
 
         \`$DB_NAME\`.\`$TABLE\`;
 
         "
+        then
+
+            db_execute "
+
+        SET FOREIGN_KEY_CHECKS=1;
+
+        "
+
+            error "
+
+        Impossible de vider la table :
+
+        $TABLE
+
+        "
+            log_warning "TRUNCATE interrompu sur $TABLE"
+            return
+
+        fi
 
     done <<< "$TABLES"
 
-    db_execute "
+    if ! db_execute "
 
         SET FOREIGN_KEY_CHECKS=1;
 
     "
+    then
+
+        log_warning "Impossible de réactiver FOREIGN_KEY_CHECKS."
+    fi
 
     log_warning "Base vidée : $DB_NAME"
 

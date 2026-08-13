@@ -1,21 +1,26 @@
 #!/bin/bash
 #
 # ============================================================
-# MariaDB Manager
+# DB Manager
 # mysql.sh
-# Fonctions MariaDB
+# Fonctions Base de données
 # ============================================================
+############################################################
+# CLIENT SQL
+############################################################
 
+MYSQL_BIN="mysql"
+MYSQLDUMP_BIN="mysqldump"
 ############################################################
 # CONNEXION
 ############################################################
 
 db_connect() {
 
-    mysql \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
+    "$MYSQL_BIN" \
+        -h127.0.0.1 \
+        -P"$SSH_LOCAL_PORT" \
+        -u"$USER" \
         -p"$PASSWORD"
 
 }
@@ -27,13 +32,35 @@ db_connect() {
 db_execute() {
 
     local sql="$1"
+    local output
 
-    mysql \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
-        -p"$PASSWORD" \
-        -e "$sql"
+    output=$(
+        "$MYSQL_BIN" \
+            -h127.0.0.1 \
+            -P"$SSH_LOCAL_PORT" \
+            -u"$USER" \
+            -p"$PASSWORD" \
+            -e "$sql" 2>&1
+    )
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        info "
+
+    Erreur SQL :
+
+    $output
+
+    "
+
+        return 1
+
+    fi
+
+    return 0
 
 }
 
@@ -43,12 +70,32 @@ db_execute() {
 
 db_query() {
 
-    mysql \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
-        -p"$PASSWORD" \
-        "$@"
+    local output
+
+    output=$(
+        "$MYSQL_BIN" \
+            -h127.0.0.1 \
+            -P"$SSH_LOCAL_PORT" \
+            -u"$USER" \
+            -p"$PASSWORD" \
+            "$@" \
+            2>&1
+    )
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        debug "$output"
+
+        return 1
+
+    fi
+
+    printf "%s" "$output"
+
+    return 0
 
 }
 
@@ -59,15 +106,33 @@ db_query() {
 db_scalar() {
 
     local sql="$1"
+    local output
 
-    mysql \
-        -N \
-        -B \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
-        -p"$PASSWORD" \
-        -e "$sql"
+    output=$(
+        "$MYSQL_BIN" \
+            -N \
+            -B \
+            -h127.0.0.1 \
+            -P"$SSH_LOCAL_PORT" \
+            -u"$USER" \
+            -p"$PASSWORD" \
+            -e "$sql" \
+            2>&1
+    )
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        debug "$output"
+        return 1
+
+    fi
+
+    printf "%s" "$output"
+
+    return 0
 
 }
 
@@ -80,13 +145,31 @@ db_export() {
     local database="$1"
     local file="$2"
 
-    mysqldump \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
+    "$MYSQLDUMP_BIN" \
+        -h127.0.0.1 \
+        -P"$SSH_LOCAL_PORT" \
+        -u"$USER" \
         -p"$PASSWORD" \
         "$database" \
-        > "$file"
+        > "$file" \
+        2> /tmp/mariadb_manager_error.log
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        debug "$(cat /tmp/mariadb_manager_error.log)"
+
+        rm -f /tmp/mariadb_manager_error.log
+
+        return 1
+
+    fi
+
+    rm -f /tmp/mariadb_manager_error.log
+
+    return 0
 
 }
 
@@ -99,14 +182,32 @@ db_export_gzip() {
     local database="$1"
     local file="$2"
 
-    mysqldump \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
+    "$MYSQLDUMP_BIN" \
+        -h127.0.0.1 \
+        -P"$SSH_LOCAL_PORT" \
+        -u"$USER" \
         -p"$PASSWORD" \
         "$database" \
+        2> /tmp/mariadb_manager_error.log \
         | gzip \
         > "$file"
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        debug "$(cat /tmp/mariadb_manager_error.log)"
+
+        rm -f /tmp/mariadb_manager_error.log
+
+        return 1
+
+    fi
+
+    rm -f /tmp/mariadb_manager_error.log
+
+    return 0
 
 }
 
@@ -118,32 +219,65 @@ db_import() {
 
     local database="$1"
     local file="$2"
+    local output
 
-    mysql \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
-        -p"$PASSWORD" \
-        "$database" \
-        < "$file"
+    output=$(
+        "$MYSQL_BIN" \
+            -h127.0.0.1 \
+            -P"$SSH_LOCAL_PORT" \
+            -u"$USER" \
+            -p"$PASSWORD" \
+            "$database" \
+            < "$file" 2>&1
+    )
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        debug "$output"
+
+        return 1
+
+    fi
+
+    return 0
 
 }
-
 ############################################################
 # TEST CONNEXION
 ############################################################
 
 test_connection() {
 
-    mysql \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
-        -p"$PASSWORD" \
-        -e "SELECT VERSION();" \
-        >/dev/null 2>&1
+    local output
+
+    output=$(
+        "$MYSQL_BIN" \
+            -h127.0.0.1 \
+            -P"$SSH_LOCAL_PORT" \
+            -u"$USER" \
+            -p"$PASSWORD" \
+            -e "SELECT VERSION();" \
+            2>&1
+    )
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        debug "$output"
+
+        return 1
+
+    fi
+
+    return 0
 
 }
+
 ############################################################
 # VERIFIER SI UNE BASE EXISTE
 ############################################################
@@ -169,10 +303,10 @@ database_exists() {
 }
 
 ############################################################
-# VERSION MARIADB
+# VERSION SERVEUR SQL
 ############################################################
 
-database_version() {
+server_version() {
 
     db_scalar "
 
@@ -194,7 +328,9 @@ list_databases_mysql() {
 
         SHOW DATABASES;
 
-        "
+        " || return 1
+
+    return 0
 
 }
 
@@ -237,13 +373,30 @@ is_read_only() {
 
 database_ping() {
 
-    mysqladmin \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
-        -p"$PASSWORD" \
-        ping \
-        >/dev/null 2>&1
+    local output
+
+    output=$(
+        mysqladmin \
+            -h127.0.0.1 \
+            -P"$SSH_LOCAL_PORT" \
+            -u"$USER" \
+            -p"$PASSWORD" \
+            ping \
+            2>&1
+    )
+
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]
+    then
+
+        debug "$output"
+
+        return 1
+
+    fi
+
+    return 0
 
 }
 
@@ -257,7 +410,9 @@ reload_privileges() {
 
         FLUSH PRIVILEGES;
 
-    "
+    " || return 1
+
+    return 0
 
 }
 
@@ -266,6 +421,8 @@ reload_privileges() {
 ############################################################
 
 kill_sleeping_connections() {
+
+    local CONNECTIONS
 
     CONNECTIONS=$(db_query \
         -N -B \
@@ -288,7 +445,7 @@ kill_sleeping_connections() {
 
             KILL $ID;
 
-        "
+        " || continue
 
     done <<< "$CONNECTIONS"
 
@@ -304,22 +461,24 @@ database_size_mysql() {
 
     db_scalar "
 
-    SELECT
+        SELECT
 
-        ROUND(
-            SUM(data_length+index_length)/1024/1024,
-            2
-        )
+            ROUND(
+                SUM(data_length+index_length)/1024/1024,
+                2
+            )
 
-    FROM
+        FROM
 
-        information_schema.tables
+            information_schema.tables
 
-    WHERE
+        WHERE
 
-        table_schema='$database';
+            table_schema='$database';
 
-    "
+    " || return 1
+
+    return 0
 
 }
 
@@ -329,17 +488,30 @@ database_size_mysql() {
 
 check_server() {
 
-    if database_ping
-    then
-
-        return 0
-
-    fi
-
-    return 1
+    database_ping
 
 }
+############################################################
+# DETECTION DU CLIENT SQL
+############################################################
 
+detect_mysql_client() {
+
+    if command -v mariadb >/dev/null 2>&1
+    then
+        MYSQL_BIN="mariadb"
+    else
+        MYSQL_BIN="mysql"
+    fi
+
+    if command -v mariadb-dump >/dev/null 2>&1
+    then
+        MYSQLDUMP_BIN="mariadb-dump"
+    else
+        MYSQLDUMP_BIN="mysqldump"
+    fi
+
+}
 ############################################################
 # FIN
 ############################################################

@@ -33,29 +33,28 @@ whiptail \
 
 RET=$?
 
-if [ $RET -ne 0 ]
+if [ "$RET" -ne 0 ]
 then
-    clear
-    exit 0
+    quit_program
 fi
 
 case "$CHOICE" in
 
-1)  run_module dashboard_menu ;;
-2)  run_module database_menu ;;
-3)  run_module users_menu ;;
-4)  run_module sql_menu ;;
-5)  run_module backup_menu ;;
-6)  run_module restore_menu ;;
-7)  run_module migration_menu ;;
-8)  run_module config_menu ;;
-9)  run_module server_menu ;;
-10) run_module logs_menu ;;
-11) run_module plugins_menu ;;
+1)  dashboard_menu ;;
+2)  database_menu ;;
+3)  users_menu ;;
+4)  sql_menu ;;
+5)  backup_menu ;;
+6)  restore_menu ;;
+7)  migration_menu ;;
+8)  config_menu ;;
+9)  server_menu ;;
+10) logs_menu ;;
+11) plugins_menu ;;
 
 0)
-    clear
-    exit 0
+    quit_program
+
 ;;
 
 esac

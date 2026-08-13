@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=MariaDB Manager
+Exec=konsole --hold -e /chemin/vers/mariadb-manager.sh
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;

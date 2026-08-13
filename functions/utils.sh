@@ -81,7 +81,7 @@ password_box() {
 confirm() {
 
     whiptail \
-        --title "Confirmation" \
+        --title "$APP_NAME - Confirmation" \
         --yesno "$1" \
         10 60
 
@@ -94,7 +94,7 @@ confirm() {
 info() {
 
     whiptail \
-        --title "Information" \
+        --title "$APP_NAME - Information" \
         --msgbox "$1" \
         12 70
 
@@ -107,9 +107,10 @@ info() {
 error() {
 
     whiptail \
-        --title "Erreur" \
+        --title "$APP_NAME - Erreur" \
+        --scrolltext \
         --msgbox "$1" \
-        12 70
+        25 100
 
 }
 ############################################################
@@ -355,6 +356,35 @@ clear_screen() {
 }
 
 ############################################################
+# QUITTER LE PROGRAMME
+############################################################
+
+quit_program() {
+
+    ssh_close_tunnel
+
+    clear
+
+    exit 0
+
+}
+############################################################
+# DEBUG
+############################################################
+
+debug() {
+
+    local message="$1"
+
+    log_error "$message"
+
+    [[ "$DEBUG" != "true" ]] && return
+
+    error "$message"
+
+}
+
+############################################################
 # VERSION
 ############################################################
 
@@ -362,7 +392,7 @@ show_version() {
 
     info "
 
-MariaDB Manager
+DB Manager
 
 Version :
 
@@ -371,7 +401,6 @@ Version :
 "
 
 }
-
 ############################################################
 # FIN
 ############################################################

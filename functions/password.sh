@@ -37,32 +37,6 @@ masked_password() {
 }
 
 ############################################################
-# ENREGISTRER .ENV
-############################################################
-
-save_env_password() {
-
-    local file="$1"
-
-    echo "DB_PASSWORD=$PASSWORD" >> "$file"
-
-}
-
-############################################################
-# ENREGISTRER JSON
-############################################################
-
-save_json_password() {
-
-    local file="$1"
-
-    sed -i \
-        "s/\"password\":\"\"/\"password\":\"$PASSWORD\"/" \
-        "$file"
-
-}
-
-############################################################
 # DEMANDER SI AFFICHER
 ############################################################
 
@@ -156,92 +130,29 @@ choose_password() {
 }
 
 ############################################################
-# ENREGISTRER LES INFORMATIONS
-############################################################
-
-save_application_files() {
-
-    create_directory "$CONFIG_DIR"
-
-    ########################################################
-    # .env
-    ########################################################
-
-    cat > "$CONFIG_DIR/${APP_NAME}.env" <<EOF
-APP_NAME=$APP_NAME
-
-DB_HOST=$HOST
-DB_PORT=$PORT
-
-DB_NAME=$DB_NAME
-DB_USER=$DB_USER
-DB_PASSWORD=$PASSWORD
-EOF
-
-    ########################################################
-    # json
-    ########################################################
-
-    cat > "$CONFIG_DIR/${APP_NAME}.json" <<EOF
-{
-    "application":"$APP_NAME",
-    "database":{
-        "host":"$HOST",
-        "port":$PORT,
-        "name":"$DB_NAME",
-        "user":"$DB_USER",
-        "password":"$PASSWORD"
-    }
-}
-EOF
-
-    log_info "Configuration enregistrée."
-
-}
-
-############################################################
 # RECAPITULATIF
 ############################################################
 
 password_summary() {
 
     ACTION=$(
-        whiptail \
-            --title "Application créée" \
-            --menu "Que souhaitez-vous faire ?" \
-            18 70 6 \
-            "1" "Afficher le mot de passe" \
-            "2" "Enregistrer les informations" \
-            "3" "Afficher + Enregistrer" \
-            "4" "Retour" \
-            3>&1 1>&2 2>&3
+    whiptail \
+        --title "Application créée" \
+        --menu "Que souhaitez-vous faire ?" \
+        16 70 4 \
+        "1" "Afficher le mot de passe" \
+        "2" "Retour" \
+        3>&1 1>&2 2>&3
     )
-
     [[ $? != 0 ]] && return
 
     case "$ACTION" in
 
-        1)
+    1)
 
-            show_password
+        show_password
 
-        ;;
-
-        2)
-
-            save_application_files
-
-            info "Configuration enregistrée."
-
-        ;;
-
-        3)
-
-            save_application_files
-
-            show_password
-
-        ;;
+    ;;
 
     esac
 

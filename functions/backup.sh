@@ -12,6 +12,8 @@
 
 backup_menu() {
 
+    ssh_open_tunnel || return
+
     while true
     do
 
