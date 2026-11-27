@@ -1,189 +1,26 @@
-#!/bin/bash
-#
-# ============================================================
-# MariaDB Manager
-# Mise à jour
-# ============================================================
-
-set -e
-
-BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-CONFIG_FILE="$BASE_DIR/config.conf"
-
-TMP_DIR="/tmp/mariadb-manager-update"
-
-echo
-echo "==============================================="
-echo "        MariaDB Manager - Mise à jour"
-echo "==============================================="
-echo
-
-############################################################
-# SAUVEGARDE CONFIGURATION
-############################################################
-
-mkdir -p "$TMP_DIR"
-
-if [[ -f "$CONFIG_FILE" ]]
-then
-
-    cp "$CONFIG_FILE" "$TMP_DIR/"
-
-    echo "Configuration sauvegardée."
-
-fi
-
-############################################################
-# PERMISSIONS
-############################################################
-
-chmod +x "$BASE_DIR"/*.sh
-
-chmod +x "$BASE_DIR/functions"/*.sh
-
-echo "Permissions mises à jour."
-
-############################################################
-# DOSSIERS
-############################################################
-
-mkdir -p "$BASE_DIR/backups"
-
-mkdir -p "$BASE_DIR/config"
-
-mkdir -p "$BASE_DIR/data"
-
-mkdir -p "$BASE_DIR/exports"
-
-mkdir -p "$BASE_DIR/logs"
-
-mkdir -p "$BASE_DIR/migrations"
-
-mkdir -p "$BASE_DIR/plugins"
-
-echo "Structure vérifiée."
-
-############################################################
-# RESTAURATION CONFIGURATION
-############################################################
-
-if [[ -f "$TMP_DIR/config.conf" ]]
-then
-
-    cp "$TMP_DIR/config.conf" "$CONFIG_FILE"
-
-    echo "Configuration restaurée."
-
-fi
-
-############################################################
-# INITIALISATION
-############################################################
-
-touch "$BASE_DIR/logs/mariadb-manager.log"
-
-touch "$BASE_DIR/data/sql_history.log"
-
-touch "$BASE_DIR/data/sql_favorites.sql"
-
-echo "Fichiers système vérifiés."
-
-############################################################
-# VERIFICATION DES MODULES
-############################################################
-
-echo
-echo "Vérification des modules..."
-
-MODULES=(
-    "functions/utils.sh"
-    "functions/logs.sh"
-    "functions/mysql.sh"
-    "functions/security.sh"
-    "functions/password.sh"
-    "functions/database.sh"
-    "functions/users.sh"
-    "functions/backup.sh"
-    "functions/restore.sh"
-    "functions/sql.sh"
-    "functions/server.sh"
-    "functions/dashboard.sh"
-    "functions/config.sh"
-    "functions/migration.sh"
-    "functions/plugins.sh"
-)
-
-ERROR=0
-
-for MODULE in "${MODULES[@]}"
-do
-
-    if [[ ! -f "$BASE_DIR/$MODULE" ]]
-    then
-
-        echo "Manquant : $MODULE"
-
-        ERROR=1
-
-    fi
-
-done
-
-############################################################
-# NETTOYAGE
-############################################################
-
-rm -rf "$TMP_DIR"
-
-############################################################
-# RESULTAT
-############################################################
-
-echo
-
-if [[ "$ERROR" -eq 0 ]]
-then
-
-    echo "==============================================="
-    echo "Mise à jour terminée avec succès."
-    echo "==============================================="
-
-else
-
-    echo "==============================================="
-    echo "Mise à jour terminée avec des erreurs."
-    echo "==============================================="
-
-fi
-
-echo
-
-############################################################
-# LANCEMENT
-############################################################
-
-read -rp "Lancer MariaDB Manager maintenant ? (O/n) : " ANSWER
-
-ANSWER=${ANSWER:-O}
-
-if [[ "$ANSWER" =~ ^[OoYy]$ ]]
-then
-
-    echo
-
-    exec "$BASE_DIR/main.sh"
-
-fi
-
-echo
-
-echo "Vous pouvez lancer MariaDB Manager avec :"
-
-echo
-
-echo "    ./main.sh"
-
-echo
-
-exit 0
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/devcenter"
+BACKUP_DIR="$HOME/.local/state/devcenter/backups"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+
+say() { printf '\n[DevCenter Update] %s\n' "$*"; }
+[[ -f "$SOURCE_DIR/main.py" && -f "$SOURCE_DIR/requirements.txt" ]] || { say "Paquet source invalide."; exit 1; }
+[[ -d "$APP_DIR" ]] || { say "DevCenter n'est pas installé. Utilise install.sh."; exit 1; }
+[[ "$SOURCE_DIR" != "$APP_DIR" ]] || { say "Décompresse d'abord la nouvelle version dans un autre dossier, puis lance update.sh depuis ce dossier."; exit 1; }
+
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+say "Sauvegarde des fichiers installés…"
+tar -C "$APP_DIR" --exclude='./.venv' -czf "$BACKUP_DIR/devcenter-$STAMP.tar.gz" .
+
+say "Mise à jour des fichiers (configuration et données locales préservées)…"
+tar -C "$SOURCE_DIR" --exclude='./.venv' --exclude='./__pycache__' --exclude='./*.pyc' --exclude='./config/settings.json' --exclude='./data' --exclude='./logs' --exclude='./backups' -cf - . | tar -C "$APP_DIR" -xf -
+
+say "Mise à jour des dépendances Python…"
+"$APP_DIR/.venv/bin/python" -m pip install --upgrade -r "$APP_DIR/requirements.txt"
+chmod 755 "$APP_DIR/Lancer-DevCenter.sh" "$APP_DIR/install.sh" "$APP_DIR/update.sh" "$APP_DIR/uninstall.sh" 2>/dev/null || true
+say "Mise à jour terminée. Sauvegarde : $BACKUP_DIR/devcenter-$STAMP.tar.gz"

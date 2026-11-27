@@ -1,0 +1,21 @@
+{
+  "github_dir": "~/GitHub",
+  "audible_work_dir": "/home/audiobook",
+  "browser_mode": "external",
+  "theme": "dark-orange",
+  "install_scope": "user",
+  "ssh_profiles": [
+    {
+      "label": "VPS OVH",
+      "alias": "ovh",
+      "host": "ovh",
+      "type": "Linux / SSH"
+    },
+    {
+      "label": "VPS PWA",
+      "alias": "pwa",
+      "host": "pwa",
+      "type": "Linux / SSH"
+    }
+  ]
+}

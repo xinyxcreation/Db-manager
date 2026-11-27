@@ -1,275 +1,64 @@
-#!/bin/bash
-#
-# ============================================================
-# MariaDB Manager
-# Installation
-# ============================================================
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
 
-set -e
+SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+APP_DIR="$DATA_HOME/devcenter"
+APP_BIN="$HOME/.local/bin"
+DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+DESKTOP_FILE="$DESKTOP_DIR/devcenter.desktop"
 
-BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+say() { printf '\n[DevCenter] %s\n' "$*"; }
+fail() { say "ERREUR : $*" >&2; exit 1; }
 
-echo
-echo "==============================================="
-echo "      MariaDB Manager - Installation"
-echo "==============================================="
-echo
+[[ -f "$SOURCE_DIR/main.py" && -f "$SOURCE_DIR/requirements.txt" ]] || fail "Lance install.sh depuis le dossier du paquet DevCenter."
+command -v python3 >/dev/null 2>&1 || fail "Python 3 est absent. Installe-le avec : sudo dnf install python3"
 
-############################################################
-# VERIFICATIONS
-############################################################
+say "Installation utilisateur dans : $APP_DIR"
+mkdir -p "$APP_DIR" "$APP_BIN" "$DESKTOP_DIR"
 
-check_command() {
-
-    if ! command -v "$1" >/dev/null 2>&1
-    then
-
-        echo
-
-        echo "Erreur : $1 est introuvable."
-
-        echo
-
-        exit 1
-
-    fi
-
-}
-
-echo "Vérification des dépendances..."
-
-check_command bash
-check_command mysql
-check_command mysqldump
-check_command mysqladmin
-check_command gzip
-check_command tar
-check_command whiptail
-
-if ! command -v uuidgen >/dev/null 2>&1
-then
-
-    if [[ ! -f /proc/sys/kernel/random/uuid ]]
-    then
-
-        echo
-
-        echo "UUID indisponible."
-
-        exit 1
-
-    fi
-
+if [[ "$SOURCE_DIR" != "$APP_DIR" ]]; then
+  say "Copie des fichiers de l'application…"
+  tar -C "$SOURCE_DIR" --exclude='./.venv' --exclude='./__pycache__' --exclude='./*.pyc' --exclude='./config/settings.json' --exclude='./data' --exclude='./logs' --exclude='./backups' -cf - . | tar -C "$APP_DIR" -xf -
 fi
 
-echo "OK"
+mkdir -p "$APP_DIR/config" "$APP_DIR/data" "$APP_DIR/logs" "$APP_DIR/backups"
+chmod 700 "$APP_DIR" "$APP_DIR/config" "$APP_DIR/data" "$APP_DIR/logs" "$APP_DIR/backups" 2>/dev/null || true
 
-############################################################
-# DOSSIERS
-############################################################
+if [[ ! -x "$APP_DIR/.venv/bin/python" ]]; then
+  say "Création de l'environnement Python…"
+  python3 -m venv "$APP_DIR/.venv" || fail "Création de .venv impossible. Sur Fedora, vérifie le paquet python3-pip/python3."
+fi
 
-mkdir -p "$BASE_DIR/backups"
-mkdir -p "$BASE_DIR/config"
-mkdir -p "$BASE_DIR/data"
-mkdir -p "$BASE_DIR/exports"
-mkdir -p "$BASE_DIR/logs"
-mkdir -p "$BASE_DIR/migrations"
-mkdir -p "$BASE_DIR/plugins"
+say "Installation / mise à jour des dépendances Python…"
+"$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
+"$APP_DIR/.venv/bin/python" -m pip install --upgrade -r "$APP_DIR/requirements.txt"
 
-echo "Dossiers créés."
-
-############################################################
-# DROITS
-############################################################
-
-chmod +x "$BASE_DIR"/*.sh
-
-chmod +x "$BASE_DIR/functions"/*.sh
-
-echo "Permissions appliquées."
-
-############################################################
-# CONFIGURATION
-############################################################
-
-CONFIG="$BASE_DIR/config.conf"
-
-if [[ ! -f "$CONFIG" ]]
-then
-
-cat > "$CONFIG" <<EOF
-HOST="127.0.0.1"
-
-PORT="3306"
-
-USER="root"
-
-PASSWORD=""
-
-BACKUP_DIR="$BASE_DIR/backups"
-
-LOG_DIR="$BASE_DIR/logs"
-
-EXPORT_DIR="$BASE_DIR/exports"
-
-DATA_DIR="$BASE_DIR/data"
-
-CONFIG_DIR="$BASE_DIR/config"
-
-DEFAULT_PASSWORD=""
-
-BACKUP_KEEP="10"
-
-DEBUG="false"
+say "Configuration des droits utilisateur…"
+chmod 700 "$APP_DIR" "$APP_DIR/.venv" 2>/dev/null || true
+chmod 755 "$APP_DIR/Lancer-DevCenter.sh" "$APP_DIR/install.sh" "$APP_DIR/update.sh" "$APP_DIR/uninstall.sh" 2>/dev/null || true
+chmod 600 "$APP_DIR/config/settings.json" 2>/dev/null || true
+cat > "$APP_BIN/devcenter" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+APP_DIR="$APP_DIR"
+exec "$APP_DIR/.venv/bin/python" "$APP_DIR/main.py"
 EOF
+chmod 755 "$APP_BIN/devcenter"
 
-echo "Configuration créée."
+cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=DevCenter
+Comment=Centre de développement et d'administration
+Exec="$APP_BIN/devcenter"
+Icon=$APP_DIR/assets/devcenter.png
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true
+EOF
+chmod 644 "$DESKTOP_FILE"
 
-fi
-############################################################
-# TEST DE CONNEXION
-############################################################
-
-echo
-echo "Test de connexion MariaDB..."
-echo
-
-read -rp "Tester la connexion maintenant ? (O/n) : " ANSWER
-
-ANSWER=${ANSWER:-O}
-
-if [[ "$ANSWER" =~ ^[OoYy]$ ]]
-then
-
-    read -rp "Hôte [$HOST] : " TMP
-    [[ -n "$TMP" ]] && HOST="$TMP"
-
-    read -rp "Port [$PORT] : " TMP
-    [[ -n "$TMP" ]] && PORT="$TMP"
-
-    read -rp "Utilisateur [$USER] : " TMP
-    [[ -n "$TMP" ]] && USER="$TMP"
-
-    read -rsp "Mot de passe : " PASSWORD
-
-    echo
-
-    if mysql \
-        -h "$HOST" \
-        -P "$PORT" \
-        -u "$USER" \
-        -p"$PASSWORD" \
-        -e "SELECT VERSION();" \
-        >/dev/null 2>&1
-    then
-
-        echo
-        echo "Connexion OK."
-
-        sed -i "s|^HOST=.*|HOST=\"$HOST\"|" "$CONFIG"
-        sed -i "s|^PORT=.*|PORT=\"$PORT\"|" "$CONFIG"
-        sed -i "s|^USER=.*|USER=\"$USER\"|" "$CONFIG"
-        sed -i "s|^PASSWORD=.*|PASSWORD=\"$PASSWORD\"|" "$CONFIG"
-
-    else
-
-        echo
-        echo "Connexion impossible."
-        echo
-        echo "Vous pourrez modifier ces paramètres plus tard."
-        echo
-
-    fi
-
-fi
-
-############################################################
-# INITIALISATION
-############################################################
-
-touch "$BASE_DIR/logs/mariadb-manager.log"
-
-touch "$BASE_DIR/data/sql_history.log"
-
-touch "$BASE_DIR/data/sql_favorites.sql"
-
-mkdir -p "$BASE_DIR/plugins"
-
-mkdir -p "$BASE_DIR/migrations"
-
-echo
-echo "Initialisation terminée."
-echo
-############################################################
-# RESUME
-############################################################
-
-echo
-echo "==============================================="
-echo "Installation terminée"
-echo "==============================================="
-echo
-
-echo "Répertoire :"
-echo "  $BASE_DIR"
-echo
-
-echo "Configuration :"
-echo "  $CONFIG"
-echo
-
-echo "Sauvegardes :"
-echo "  $BASE_DIR/backups"
-echo
-
-echo "Logs :"
-echo "  $BASE_DIR/logs"
-echo
-
-echo "Exports :"
-echo "  $BASE_DIR/exports"
-echo
-
-echo "Plugins :"
-echo "  $BASE_DIR/plugins"
-echo
-
-echo "Migrations :"
-echo "  $BASE_DIR/migrations"
-echo
-
-echo "Historique SQL :"
-echo "  $BASE_DIR/data/sql_history.log"
-echo
-
-echo "==============================================="
-echo
-
-############################################################
-# LANCEMENT
-############################################################
-
-read -rp "Lancer MariaDB Manager maintenant ? (O/n) : " ANSWER
-
-ANSWER=${ANSWER:-O}
-
-if [[ "$ANSWER" =~ ^[OoYy]$ ]]
-then
-
-    echo
-
-    exec "$BASE_DIR/main.sh"
-
-fi
-
-echo
-
-echo "Vous pourrez lancer MariaDB Manager avec :"
-
-echo
-
-echo "    ./main.sh"
-
-echo
-
-exit 0
+say "Installation terminée. DevCenter est disponible dans le menu KDE et via : devcenter"
+say "Pour lancer maintenant : $APP_BIN/devcenter"
